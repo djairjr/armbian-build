@@ -1,78 +1,31 @@
 # HDMI and CEC
 
-## No picture on some TVs
+## The picture from power-on
 
-On the maintainer's TV (a 2017 Samsung) the EDID preferred mode is 1366x768, and the TV rejects the signal the board
-sends for that mode: the TV shows the message "invalid resolution" on its own screen (observed by the maintainer; it
-is a message of the TV, so it is not in any serial or kernel log). Whether other TVs behave like this is not known.
+The HDMI output of the A733 uses a top PHY with its own PLL (`PLL_HDMI`). The A733 User Manual documents it (table 4-2: VCO 1.26 to 2.52 GHz, pre-divider 1/2, post-divider P0 1 to 128, 26 MHz reference on this board, read from `XO_CTRL0_REG` bits 15:14) and the register layout is the one of the other PLLs of the chip (`M1` bit 1, `N` bits 15:8, `P0` bits 22:16).
 
-What the logs do show on those boots (serial captures, 2026-11-18 to 11-29, U-Boot without the 1080p patch): U-Boot
-selects `1366x768@60Hz` and prints `tcon hdmi set rate: 85500000Hz and get diff: -85500000Hz`, i.e. the difference
-equals the requested pixel clock. This is a clock message; the cause of the TV's rejection is not established.
+The Linux driver calculates `N`, `M1` and `P0` for the exact pixel clock. The U-Boot driver only had a fixed table and, for a clock that is not in it, used the nearest entry: 74.25 MHz for 85.5 MHz. A TV whose EDID prefers 1366x768 (85.5 MHz) rejected that signal and showed "invalid resolution" on its own screen.
 
-## What was found on 2026-12-05 (the console and the desktop resolution)
+Series patch `0012` makes U-Boot calculate the PLL for clocks that are not in the table, the way Linux does. Result on the maintainer's 2017 Samsung TV (EDID prefers 1366x768), tested on the board with the U-Boot in SPI:
 
-With the 1080p U-Boot in SPI and no Linux overlay, the maintainer's TV shows a picture, but in this order (every boot, five
-recorded): the logo is right (U-Boot at 1920x1080); the console text is visible but wrong; the desktop starts at 1366x768
-(larger icons) instead of 1920x1080, the mode the desktop used before. The kernel log explains the order:
+- U-Boot picks the EDID preferred mode (`drm hdmi get mode: 1366x768@60Hz`, clock 85500 kHz) and the TV shows the picture from the logo.
+- The console and the desktop login follow, at the same mode. No boot option is involved.
+- Measured in Linux on the same TV: `[top phy] ref clk 26M, lock, cal clock 85500 KHz, pll 0xE819AA02`, i.e. N=171, M1=2, P0=26: 26 MHz x 171 / 2 / 26 = 85.5 MHz. U-Boot does not print the value it writes, so this register value was not read in U-Boot; the evidence there is the picture and the log of the mode.
 
-1. `Console: switching to colour frame buffer device 240x67` at 4.85 s: the console framebuffer is 1920x1080
-   (`/sys/class/graphics/fb0/virtual_size` = `1920,2160`), the size inherited from U-Boot.
-2. `drm hdmi check mode: change`, `select vic 0`, `mode set: 1366*768` at 4.86 to 4.87 s: the driver switches the signal to the
-   preferred mode of the EDID, 1366x768, while the console is still drawn at 1080p.
-3. The desktop then starts in the preferred mode, 1366x768.
+The desktop resolution is chosen by the desktop environment from the modes the TV offers.
 
-So the resolution is changed in the kernel, by the choice of the preferred mode. Turning off the `a733-hdmi-reenable` service
-did not change the console (it only runs after the console stage). Setting the new device tree property `hdmi-prefer-1080p`
-(series `0011`, overlay `sun60i-a733-hdmi-prefer-1080p`) makes the 1920x1080@60 mode of the EDID the preferred one. Result,
-confirmed by the maintainer: console and desktop at 1920x1080; the log shows `select vic 16`, `mode set: 1920*1080`; HDCP and CEC
-are unchanged (`hdmi_hdcp1x_enable=1`, `hdmi_cec_enable=1`, `/dev/cec0`).
+## No re-enable script
 
-There are two places where the mode is chosen:
-
-- **U-Boot** picks the first EDID mode. Series patch `0003` makes it prefer 1920x1080@60 when the TV offers it, so the
-  console and the logo show from power-on.
-- **Linux** (vendor `sunxi-drm` driver) ignores `video=` on the kernel command line. It uses the preferred mode of the EDID,
-  or the device tree property `force-output-timing` when `force-output` is set, or the 1080p preference described below.
-
-## Choosing 1080p in Linux
-
-The image enables an overlay by default with this line in `/boot/armbianEnv.txt`:
-
-```
-overlays=hdmi-prefer-1080p
-```
-
-It makes the EDID's 1920x1080@60 mode the preferred one, so U-Boot, the console and the desktop agree on 1080p. It is on by
-default because the maintainer's TV is an old model whose EDID prefers 1366x768 (see above). It has been tested on that one TV
-only. It can be disabled by removing the line (the display's own preferred mode is then used); whether other TVs need it is still
-to be tested. The overlay forces no timing and leaves HDCP and CEC as they are.
-
-The older overlay `hdmi-1080p` is still available (`overlays=hdmi-1080p`): it forces the CEA 1080p60 timing
-`148500-1920-2008-2052-2200-1080-1084-1089-1125` through `force-output-timing`, keeps CEC on and turns HDCP off (a leftover of
-earlier experiments; whether HDCP off is needed was not tested). It is no longer the default.
-
-The forced timing carries no sync polarity or aspect ratio in the device tree string. Without them the driver finds
-no CEA mode ("vic 0"). Series patches `0002` and `0010` try positive then negative sync, with 16:9 when the size
-matches, and keep the combination only if `drm_match_cea_mode()` finds a VIC; any other timing (for example
-1024x768) keeps flags 0 and no aspect ratio, as before. Checked on the board with the forced 1920x1080: the log shows
-`select vic 16` and the picture is there from power-on to the desktop. The non-CEA case was not run on hardware.
-
-## Picture lost after the TV drops the link
-
-A TV can drop the hotplug signal in the first seconds after boot. The vendor driver then turns its output off and
-nothing turns it on again. The image installs `a733-hdmi-reenable`:
-
-- a udev rule runs it on every DRM hotplug event;
-- a one-shot service runs it once after boot, because the first enable of the boot can be rejected by the TV.
-
-It toggles the output off and on: through Mutter (`PowerSaveMode`) when a Wayland session is active, through
-`modetest` DPMS on the console. Every failure is logged with the tag `a733-hdmi`.
+Earlier images installed `a733-hdmi-reenable` (a udev rule and a one-shot service that toggled the output off and on
+after boot or hotplug), because the first enable of the boot was rejected by the maintainer's TV. The cause was the
+pixel clock U-Boot generated; with the calculated PLL the picture is up from the logo to the desktop and the script
+does nothing, so it was removed from the image (pull request branch `pr/board-defaults`). It had been disabled on the
+board since 2026-12-05 without any loss of picture.
 
 ## CEC
 
 The HDMI controller registers a CEC adapter (`/dev/cec0`) when the device tree property `hdmi_cec_enable` is `1`.
-It is `1` in the board device tree and in the overlay. Test:
+It is `1` in the board device tree. Test:
 
 ```bash
 sudo apt install v4l-utils
@@ -84,8 +37,6 @@ Tested with the Samsung TV: it answers with its power status and vendor id.
 
 ## Open questions
 
-- With the 1080p preference, is `a733-hdmi-reenable` still needed? Without it (and without the overlay) the desktop appeared on
-  every one of five recorded boots, but this was not re-run with `hdmi-prefer-1080p`.
-- The unpatched U-Boot clock message (`get diff: -85500000Hz`) points to the pixel clock for 1366x768; the cause was not
-  investigated in the U-Boot code.
 - The first enable of the boot is rejected by one tested TV; the cause is not known.
+- The picture after a TV that is switched off and on, or a cable that is unplugged, was not tested since the script was removed.
+- The 24 MHz and 19.2 MHz reference clocks of the PLL calculation, other TVs and other sun60iw2 boards were not tested.
