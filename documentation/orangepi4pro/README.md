@@ -1,9 +1,10 @@
 # Orange Pi 4 Pro (Allwinner A733) on Armbian
 
-Documentation of the changes in this branch: boot from NVMe, HDMI on every TV, game controllers, and how the
-image was verified. The open GPU driver, hardware video decoding and the SC Controller packages are separate software.
-Their patches, build scripts and the full project are in
-https://github.com/djairjr/Armbian_OrangePi4Pro_Full_Setup.
+The goal is complete support for the Orange Pi 4 Pro in Armbian: every component of the board working in an Armbian
+image, delivered as small pull requests to `armbian/build`. This is the documentation of the changes in this branch
+and of how they were verified: boot from NVMe, HDMI, game controllers. The open GPU driver, hardware video decoding and
+the SC Controller packages are developed in the project repository, which has their patches, build scripts and the full
+project: https://github.com/djairjr/Armbian_OrangePi4Pro_Full_Setup.
 
 ## What works
 
