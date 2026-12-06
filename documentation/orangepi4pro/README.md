@@ -9,14 +9,14 @@ https://github.com/djairjr/Armbian_OrangePi4Pro_Full_Setup.
 
 | Area | State |
 |---|---|
-| Boot from NVMe (M.2) | Works. Needs the PCIe reset patch ([details](boot-and-storage.md)). |
-| HDMI picture from power-on | Works, including TVs that reject their preferred mode ([details](hdmi-and-cec.md)). |
+| Boot from NVMe (M.2) | Works on the running board: six warm reboots found the SSD; cold starts were not counted. Needs the PCIe reset patch ([details](boot-and-storage.md)). |
+| HDMI picture from power-on | Works on the maintainer's 2017 Samsung TV, whose EDID prefers 1366x768: logo, console and desktop login show a picture, because U-Boot calculates the HDMI PHY PLL. Other TVs are untested ([details](hdmi-and-cec.md)). |
 | HDMI CEC | Works (`/dev/cec0`). |
 | Wi-Fi and Bluetooth (AIC8800), Ethernet | Work. |
 | Game controllers | Work ([details](game-controllers.md)). |
 | Open GPU driver | Outside this branch ([details](gpu-open-driver.md)). |
 | Hardware video decoding | Outside this branch ([details](video-decoding.md)). |
-| eMMC, MIPI camera and display, NPU, audio jacks | Not tested by this project. |
+| eMMC, MIPI camera and display, NPU, audio jacks | Not tested by this project (the NPU module loads; the board has no eMMC fitted). |
 
 ## Read in this order
 
@@ -32,14 +32,18 @@ https://github.com/djairjr/Armbian_OrangePi4Pro_Full_Setup.
 
 ## What this branch changes
 
-Six commits on top of `armbian/build`, plus the commit that adds this documentation:
+The series on top of `armbian/build` (base commit `31f19c4d`), plus the commit that adds this documentation. The same
+patches are in the project repository under `armbian/series/`; the state of each pull request is in
+[armbian-upstream.md](armbian-upstream.md).
 
-| Commit | Change |
+| Series | Change |
 |---|---|
-| 1 | PCIe: reset the NVMe endpoint on every boot (kernel patch 0014) |
-| 2 | HDMI: sync and aspect on the forced timing (kernel patch 0015) |
-| 3 | U-Boot: prefer 1080p60 on HDMI (u-boot patch 0002) |
-| 4 | Kernel config: game controller drivers |
-| 5 | Kernel config of the working board |
-| 6 | Board defaults: boot environment, initramfs and HDMI scripts, overlay `hdmi-1080p` |
+| 0001 | PCIe: reset the NVMe endpoint on every boot (kernel) |
+| 0004 | Kernel config: game controller drivers |
+| 0005 | Kernel config of the working board |
+| 0006 | Board defaults: boot environment, initramfs and console files |
+| 0007 | Kernel config: wired Xbox pads, and the logo argument in the boot script |
+| 0012 | U-Boot: calculate the HDMI top PHY PLL for clocks that are not in the table |
 
+The forced HDMI timing patch and the 1080p preference are no longer part of the series: the cause was the U-Boot PLL
+(0012).

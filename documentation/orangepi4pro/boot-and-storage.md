@@ -2,10 +2,10 @@
 
 ## Boot chain
 
-1. The SoC boot ROM loads `boot0` from SPI NOR flash, or from the microSD card (8 KiB offset) if the SPI is empty.
+1. The SoC boot ROM loads `boot0` from the boot medium chosen by the GPADC pin. The A733 User Manual (table 3-2) lists the microSD card (8 KiB offset) first and SPI NOR next. Which one wins on this board when both are valid was not tested.
 2. `boot0` initializes DRAM and loads `boot_package` (U-Boot 2018.07 plus firmware, device tree and the board
    configuration). In SPI NOR it sits at offset 0x40000; on the SD card at sector 16400.
-3. U-Boot runs `boot.scr`, reads `/boot/armbianEnv.txt`, applies device tree overlays, loads the kernel and the initramfs.
+3. U-Boot runs `boot.scr`, reads `/boot/armbianEnv.txt`, loads the kernel and the initramfs.
 4. The kernel mounts the root file system (SD card or NVMe).
 
 The board has a 16 MiB SPI NOR flash (`/dev/mtd0`). Putting the bootloader in SPI lets the board boot from NVMe
@@ -29,7 +29,7 @@ without an SD card.
 | `no_console_suspend`, `fsck.fix=yes fsck.repair=yes` | | Already part of Armbian's default command line (`MAIN_CMDLINE` in `config/sources/common.conf`); repeating them in `extraargs` is redundant and harmless. |
 | `usbstoragequirks=0x2537:0x1066:u,0x2537:0x1068:u` | | Disable UAS for two USB bridges. The reason was not recorded. |
 
-`overlays=hdmi-prefer-1080p` is set by default because the maintainer's old TV prefers 1366x768 (corrupted console and a 1366x768 desktop without it). It is untested on other TVs and can be disabled by removing the line. See [hdmi-and-cec.md](hdmi-and-cec.md).
+The HDMI PHY PLL is calculated in U-Boot (series `0012`), so the picture works from the logo on TVs whose EDID prefers 1366x768. See [hdmi-and-cec.md](hdmi-and-cec.md).
 
 ## NVMe
 
@@ -86,4 +86,4 @@ the same bytes, because the vendor U-Boot embeds 128 random bytes at every build
 Measured: the clean rebuild (patch under `patch/u-boot/...`) differs from the validated file in 139 bytes = 3 + 8 + 128.
 A rebuild with the original patch path (tag `P2154`) differs in 135 bytes = 4 + 4 + 127, where one random byte happened
 to match. Two builds with identical sources and tag differ in 136 bytes. All other bytes of the package, 1392501 of them,
-are identical, and `boot0` is identical. A rebuilt package has not been flashed yet, so its boot is not proven on hardware.
+are identical, and `boot0` is identical. A package with the PHY PLL patch (series `0012`, SHA-256 `66f1fd7a12b3c72ccc408518e8221eee7deb9b1b00c8c0d4b186ab06a396ec22`, the one in the SPI of the board, read back on 2026-12-06) differs from the validated one in 784188 bytes, because the new code shifts what follows. It was flashed on 2026-12-05 with the commands above (readback identical) and the board booted from NVMe with a picture on the TV.
